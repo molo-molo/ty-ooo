@@ -57,8 +57,9 @@ Two things about this table are easy to get wrong:
     ty 0.0.84-beta.feox (c60b725fb 2026-11-27)
     ```
 
-    If it prints a plain `0.0.0` instead, the build was run from a checkout that
-    is not inside this repository.
+    If it prints `unknown` or an upstream `ruff/v*` tag instead, the build ran
+    from a checkout that is not inside this repository, so `build.rs` fell back
+    to the nearest Git tag.
 
 `cargo dev generate-all` and `./scripts/autogenerate_files.sh` are the two
 generation steps. The first writes the generated files *inside* `ruff/`; the
@@ -244,8 +245,9 @@ path and `git config core.longpaths true`.
 **`maturin build` produced `ruff-*.whl`, not `ty-*.whl`** — you ran it in `ruff/`.
 Use `uv build --build` at the repository root.
 
-**`ty --version` prints `0.0.0`** — the build ran outside this checkout, so
-`build.rs` could not find the root `dist-workspace.toml`.
+**`ty --version` prints `unknown` or `ruff/v...`** — the build ran outside this
+checkout, so `build.rs` could not find the root `dist-workspace.toml` and fell
+back to the nearest Git tag.
 
 **A generated file is out of date** (`ty.schema.json changed, please run cargo dev generate-all`) — run `cargo dev generate-all` in `ruff/`, then
 `./scripts/autogenerate_files.sh` at the root.
@@ -255,9 +257,10 @@ recorded patch. Confirm with
 `git apply -p1 --reverse --directory=ruff --check patches/ooo.patch`; if it
 fails, `git checkout main -- ruff` and re-apply your change.
 
-**`cargo test` is very slow the first time** — `--release` uses fat LTO, which
-is intended for shipping, not iterating. Use the default debug profile while
-working, or `--profile profiling` when benchmarking.
+**`cargo build --release` takes a very long time** — the release profile uses
+fat LTO with 16 codegen units, which is tuned for shipping rather than
+iterating. Use the default debug profile while working, or `--profile profiling`
+when benchmarking, since that keeps debug info and skips fat LTO.
 
 ## Building a release-quality binary with PGO
 
