@@ -2062,6 +2062,64 @@ fn set_assignment_primary_annotation(
     }
 }
 
+/// Returns whether the `(value, declared)` type pair is listed in `analysis.allowed-assignments`.
+///
+/// The comparison uses the same display settings as the diagnostic's headline, so an entry is
+/// written in exactly the spelling the user sees (including `float*` and `Unknown` arguments).
+fn assignment_is_allowed<'db>(
+    context: &InferContext<'db, '_>,
+    target_ty: Type<'db>,
+    value_ty: Type<'db>,
+    display_settings: &DisplaySettings<'db>,
+) -> bool {
+    let db = context.db();
+    let allowed = &db.analysis_settings(context.file()).allowed_assignments;
+    if allowed.is_empty() {
+        return false;
+    }
+
+    let env = context.program_environment();
+    let value_display = value_ty
+        .display_with(db, env, display_settings.clone())
+        .to_string();
+    let declared_display = target_ty
+        .display_with(db, env, display_settings.clone())
+        .to_string();
+
+    allowed
+        .iter()
+        .any(|entry| allowed_assignment_matches(entry, &value_display, &declared_display))
+}
+
+/// Returns whether a single allowlist entry matches the displayed pair.
+///
+/// The value type must match exactly. The declared type may either be written with its full
+/// specialization (matching only that specialization) or as the bare class name, in which case
+/// it matches any specialization of that class: `Reg` matches both `Reg` and `Reg[int]`, but not
+/// `Regg`. This keeps the entry readable for the common "the annotation was written without type
+/// arguments" case, where the diagnostic displays `Reg[Unknown]`.
+fn allowed_assignment_matches(
+    entry: &crate::AllowedAssignment,
+    value_display: &str,
+    declared_display: &str,
+) -> bool {
+    if entry.value != value_display {
+        return false;
+    }
+
+    if entry.declared == declared_display {
+        return true;
+    }
+
+    if entry.declared.contains('[') {
+        return false;
+    }
+
+    declared_display
+        .strip_prefix(entry.declared.as_str())
+        .is_some_and(|rest| rest.starts_with('['))
+}
+
 pub(super) fn report_invalid_assignment<'db>(
     context: &InferContext<'db, '_>,
     target_node: AnyNodeRef,
@@ -2096,6 +2154,10 @@ pub(super) fn report_invalid_assignment<'db>(
     );
     let settings =
         assignment_display_settings(context, target_ty, value_ty, invalid_element.as_ref());
+
+    if assignment_is_allowed(context, target_ty, value_ty, &settings) {
+        return;
+    }
 
     let diagnostic_range =
         assignment_diagnostic_range(context, target_node, value_node, invalid_element.as_ref());

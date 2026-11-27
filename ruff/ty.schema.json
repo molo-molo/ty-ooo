@@ -69,6 +69,25 @@
   },
   "additionalProperties": false,
   "definitions": {
+    "AllowedAssignmentOptions": {
+      "description": "One entry in [`AnalysisOptions::allowed_assignments`].",
+      "type": "object",
+      "properties": {
+        "declared": {
+          "description": "The displayed declared type, e.g. `reg[Unknown]`.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The displayed type of the assigned value, e.g. `float*`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "declared"
+      ]
+    },
     "AnalysisOptions": {
       "type": "object",
       "properties": {
@@ -78,6 +97,16 @@
             "boolean",
             "null"
           ]
+        },
+        "allowed-assignments": {
+          "description": "A list of value type / declared type pairs for which `invalid-assignment` diagnostics are\nsuppressed.\n\nEach entry names the type of the assigned value (`value`) and the annotated type of the\ntarget (`declared`) as the diagnostic displays them, including the exact-float `*` marker:\n\n```python\nx: reg = 1.0\n```\n\nreports `Object of type float* is not assignable to reg[Unknown]` unless the pair\n`{ value = \"float*\", declared = \"reg\" }` is allowed. A `declared` entry written without\ntype arguments matches any specialization of that class, so `reg` also matches\n`reg[grade]`; write the full specialization (`reg[Unknown]`) to restrict the entry to it.\n\nThe suppression is limited to the `invalid-assignment` rule and to the exact pre-image of\nthe pair; every other assignment to the same declared type is still reported. Entries do\nnot affect `unsound-assignment`.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/definitions/AllowedAssignmentOptions"
+          }
         },
         "allowed-unresolved-imports": {
           "description": "A list of module glob patterns for which `unresolved-import` diagnostics should be suppressed.\n\nDetails on supported glob patterns:\n- `*` matches zero or more characters except `.`. For example, `foo.*` matches `foo.bar` but\n  not `foo.bar.baz`; `foo*` matches `foo` and `foobar` but not `foo.bar` or `barfoo`; and `*foo`\n  matches `foo` and `barfoo` but not `foo.bar` or `foobar`.\n- `**` matches any number of module components (e.g., `foo.**` matches `foo`, `foo.bar`, etc.)\n- Prefix a pattern with `!` to exclude matching modules\n\nWhen multiple patterns match, later entries take precedence.\n\nGlob patterns can be used in combinations with each other. For example, to suppress errors for\nany module where the first component contains the substring `test`, use `*test*.**`.",

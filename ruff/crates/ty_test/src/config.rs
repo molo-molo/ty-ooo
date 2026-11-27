@@ -179,7 +179,16 @@ pub(crate) struct Analysis {
 
     pub(crate) allowed_unresolved_imports: Option<Vec<String>>,
 
+    pub(crate) allowed_assignments: Option<Vec<AllowedAssignment>>,
+
     pub(crate) replace_imports_with_any: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub(crate) struct AllowedAssignment {
+    pub(crate) value: String,
+    pub(crate) declared: String,
 }
 
 #[derive(Deserialize, Debug, Clone)]

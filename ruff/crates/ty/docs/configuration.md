@@ -90,6 +90,59 @@ runtime. Defaults to `false`.
 
 ---
 
+### `allowed-assignments`
+
+A list of value type / declared type pairs for which `invalid-assignment` diagnostics are
+suppressed.
+
+Each entry names the type of the assigned value (`value`) and the annotated type of the
+target (`declared`) as the diagnostic displays them, including the exact-float `*` marker:
+
+```python
+x: reg = 1.0
+```
+
+reports `Object of type float* is not assignable to reg[Unknown]` unless the pair
+`{ value = "float*", declared = "reg" }` is allowed. A `declared` entry written without
+type arguments matches any specialization of that class, so `reg` also matches
+`reg[grade]`; write the full specialization (`reg[Unknown]`) to restrict the entry to it.
+
+The suppression is limited to the `invalid-assignment` rule and to the exact pre-image of
+the pair; every other assignment to the same declared type is still reported. Entries do
+not affect `unsound-assignment`.
+
+**Default value**: `[]`
+
+**Type**: `list[{ value: str, declared: str }]`
+
+**Example usage**:
+
+=== "pyproject.toml"
+
+    ```toml
+    [tool.ty.analysis]
+    # A DSL stub types `reg` as a generic class, so a formula's float literal is
+    # not assignable to it even though the DSL accepts the declaration.
+    allowed-assignments = [
+        { value = "float*", declared = "reg" },
+        { value = "float*", declared = "scenario_reg" },
+    ]
+    ```
+
+=== "ty.toml"
+
+    ```toml
+    [analysis]
+    # A DSL stub types `reg` as a generic class, so a formula's float literal is
+    # not assignable to it even though the DSL accepts the declaration.
+    allowed-assignments = [
+        { value = "float*", declared = "reg" },
+        { value = "float*", declared = "scenario_reg" },
+    ]
+    ```
+
+---
+
 ### `allowed-unresolved-imports`
 
 A list of module glob patterns for which `unresolved-import` diagnostics should be suppressed.
@@ -792,6 +845,65 @@ runtime. Defaults to `false`.
     [overrides.analysis]
     # Do not report forward references at module scope
     allow-out-of-order-references = true
+    ```
+
+---
+
+#### `allowed-assignments`
+
+A list of value type / declared type pairs for which `invalid-assignment` diagnostics are
+suppressed.
+
+Each entry names the type of the assigned value (`value`) and the annotated type of the
+target (`declared`) as the diagnostic displays them, including the exact-float `*` marker:
+
+```python
+x: reg = 1.0
+```
+
+reports `Object of type float* is not assignable to reg[Unknown]` unless the pair
+`{ value = "float*", declared = "reg" }` is allowed. A `declared` entry written without
+type arguments matches any specialization of that class, so `reg` also matches
+`reg[grade]`; write the full specialization (`reg[Unknown]`) to restrict the entry to it.
+
+The suppression is limited to the `invalid-assignment` rule and to the exact pre-image of
+the pair; every other assignment to the same declared type is still reported. Entries do
+not affect `unsound-assignment`.
+
+**Default value**: `[]`
+
+**Type**: `list[{ value: str, declared: str }]`
+
+**Example usage**:
+
+=== "pyproject.toml"
+
+    ```toml
+    [[tool.ty.overrides]]
+    include = ["src"]
+
+    [tool.ty.overrides.analysis]
+    # A DSL stub types `reg` as a generic class, so a formula's float literal is
+    # not assignable to it even though the DSL accepts the declaration.
+    allowed-assignments = [
+        { value = "float*", declared = "reg" },
+        { value = "float*", declared = "scenario_reg" },
+    ]
+    ```
+
+=== "ty.toml"
+
+    ```toml
+    [[overrides]]
+    include = ["src"]
+
+    [overrides.analysis]
+    # A DSL stub types `reg` as a generic class, so a formula's float literal is
+    # not assignable to it even though the DSL accepts the declaration.
+    allowed-assignments = [
+        { value = "float*", declared = "reg" },
+        { value = "float*", declared = "scenario_reg" },
+    ]
     ```
 
 ---

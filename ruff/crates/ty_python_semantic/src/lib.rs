@@ -96,6 +96,22 @@ fn register_lints(registry: &mut LintRegistryBuilder) {
     registry.register_lint(&BLANKET_IGNORE_COMMENT);
 }
 
+/// A displayed value-type / declared-type pair for which `invalid-assignment` diagnostics are
+/// suppressed.
+///
+/// The value half is compared against the type exactly as the diagnostic displays it. The
+/// declared half may be written with its full specialization (`reg[Unknown]`), which matches only
+/// that specialization, or as the bare class name (`reg`), which matches any specialization of
+/// the class.
+#[derive(Debug, Clone, PartialEq, Eq, get_size2::GetSize)]
+pub struct AllowedAssignment {
+    /// The displayed type of the assigned value, e.g. `float*`.
+    pub value: String,
+
+    /// The displayed declared type, e.g. `reg[Unknown]`.
+    pub declared: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, get_size2::GetSize)]
 #[expect(clippy::struct_excessive_bools)] // analysis toggles are independent settings
 pub struct AnalysisSettings {
@@ -130,6 +146,14 @@ pub struct AnalysisSettings {
     /// such as module-level code whose definitions are interleaved with the uses that precede
     /// them.
     pub allow_out_of_order_references: bool,
+
+    /// Type pairs for which `invalid-assignment` diagnostics are suppressed.
+    ///
+    /// This is intended for code where a construct the checker cannot model (such as a DSL stub)
+    /// makes an assignment look invalid even though the language accepts it. Each entry matches
+    /// the value type and the declared type as they are displayed in the diagnostic, so the
+    /// suppression is narrower than a rule-level downgrade: every other pair still reports.
+    pub allowed_assignments: Vec<AllowedAssignment>,
 }
 
 impl Default for AnalysisSettings {
@@ -141,6 +165,7 @@ impl Default for AnalysisSettings {
             allowed_unresolved_imports: ModuleGlobSet::empty(),
             replace_imports_with_any: ModuleGlobSet::empty(),
             allow_out_of_order_references: false,
+            allowed_assignments: Vec::new(),
         }
     }
 }

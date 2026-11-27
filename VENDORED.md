@@ -13,8 +13,8 @@ pin necessary — a checkout of the recorded SHA is **unpatched**. A single
 | | |
 | --- | --- |
 | Upstream revision vendored | `11aaa39f84c0c44bdfb4c9cc21e4038c6f74c00a` (`[ty] Update typing conformance suite pin (#28860)`, 2026-09-24) |
-| Fork's change | [`patches/ooo.patch`](./patches/ooo.patch) — 11 files (+371/−1): 10 modified, 1 added |
-| Paths tracked under `ruff/` | 11,171 (11,170 upstream + 1 patch file) |
+| Fork's change | [`patches/ooo.patch`](./patches/ooo.patch) — 13 files (+637/−4): 12 modified, 1 added |
+| Paths tracked under `ruff/` | 11,172 (11,170 upstream + 2 added) |
 
 `patches/ooo.patch` is the reviewable record of everything the fork contributes.
 It is a textual diff, forced with `--text` because `ruff/.gitattributes` marks

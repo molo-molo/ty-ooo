@@ -1,8 +1,8 @@
 diff --git a/crates/ty/docs/configuration.md b/crates/ty/docs/configuration.md
-index 131b159743..54d0df8a0e 100644
+index 131b159..c9bb8e7 100644
 --- a/crates/ty/docs/configuration.md
 +++ b/crates/ty/docs/configuration.md
-@@ -43,6 +43,53 @@ Set `terminal.error-on-warning` to `false` to exit with code 0 if all diagnostic
+@@ -43,6 +43,106 @@ Set `terminal.error-on-warning` to `false` to exit with code 0 if all diagnostic
  
  ## `analysis`
  
@@ -53,10 +53,63 @@ index 131b159743..54d0df8a0e 100644
 +
 +---
 +
++### `allowed-assignments`
++
++A list of value type / declared type pairs for which `invalid-assignment` diagnostics are
++suppressed.
++
++Each entry names the type of the assigned value (`value`) and the annotated type of the
++target (`declared`) as the diagnostic displays them, including the exact-float `*` marker:
++
++```python
++x: reg = 1.0
++```
++
++reports `Object of type float* is not assignable to reg[Unknown]` unless the pair
++`{ value = "float*", declared = "reg" }` is allowed. A `declared` entry written without
++type arguments matches any specialization of that class, so `reg` also matches
++`reg[grade]`; write the full specialization (`reg[Unknown]`) to restrict the entry to it.
++
++The suppression is limited to the `invalid-assignment` rule and to the exact pre-image of
++the pair; every other assignment to the same declared type is still reported. Entries do
++not affect `unsound-assignment`.
++
++**Default value**: `[]`
++
++**Type**: `list[{ value: str, declared: str }]`
++
++**Example usage**:
++
++=== "pyproject.toml"
++
++    ```toml
++    [tool.ty.analysis]
++    # A DSL stub types `reg` as a generic class, so a formula's float literal is
++    # not assignable to it even though the DSL accepts the declaration.
++    allowed-assignments = [
++        { value = "float*", declared = "reg" },
++        { value = "float*", declared = "scenario_reg" },
++    ]
++    ```
++
++=== "ty.toml"
++
++    ```toml
++    [analysis]
++    # A DSL stub types `reg` as a generic class, so a formula's float literal is
++    # not assignable to it even though the DSL accepts the declaration.
++    allowed-assignments = [
++        { value = "float*", declared = "reg" },
++        { value = "float*", declared = "scenario_reg" },
++    ]
++    ```
++
++---
++
  ### `allowed-unresolved-imports`
  
  A list of module glob patterns for which `unresolved-import` diagnostics should be suppressed.
-@@ -696,6 +743,59 @@ severity levels or disable them entirely.
+@@ -696,6 +796,118 @@ severity levels or disable them entirely.
  
  ## `overrides.analysis`
  
@@ -113,11 +166,70 @@ index 131b159743..54d0df8a0e 100644
 +
 +---
 +
++#### `allowed-assignments`
++
++A list of value type / declared type pairs for which `invalid-assignment` diagnostics are
++suppressed.
++
++Each entry names the type of the assigned value (`value`) and the annotated type of the
++target (`declared`) as the diagnostic displays them, including the exact-float `*` marker:
++
++```python
++x: reg = 1.0
++```
++
++reports `Object of type float* is not assignable to reg[Unknown]` unless the pair
++`{ value = "float*", declared = "reg" }` is allowed. A `declared` entry written without
++type arguments matches any specialization of that class, so `reg` also matches
++`reg[grade]`; write the full specialization (`reg[Unknown]`) to restrict the entry to it.
++
++The suppression is limited to the `invalid-assignment` rule and to the exact pre-image of
++the pair; every other assignment to the same declared type is still reported. Entries do
++not affect `unsound-assignment`.
++
++**Default value**: `[]`
++
++**Type**: `list[{ value: str, declared: str }]`
++
++**Example usage**:
++
++=== "pyproject.toml"
++
++    ```toml
++    [[tool.ty.overrides]]
++    include = ["src"]
++
++    [tool.ty.overrides.analysis]
++    # A DSL stub types `reg` as a generic class, so a formula's float literal is
++    # not assignable to it even though the DSL accepts the declaration.
++    allowed-assignments = [
++        { value = "float*", declared = "reg" },
++        { value = "float*", declared = "scenario_reg" },
++    ]
++    ```
++
++=== "ty.toml"
++
++    ```toml
++    [[overrides]]
++    include = ["src"]
++
++    [overrides.analysis]
++    # A DSL stub types `reg` as a generic class, so a formula's float literal is
++    # not assignable to it even though the DSL accepts the declaration.
++    allowed-assignments = [
++        { value = "float*", declared = "reg" },
++        { value = "float*", declared = "scenario_reg" },
++    ]
++    ```
++
++---
++
  #### `allowed-unresolved-imports`
  
  A list of module glob patterns for which `unresolved-import` diagnostics should be suppressed.
 diff --git a/crates/ty_ide/src/completion.rs b/crates/ty_ide/src/completion.rs
-index 151320f1c9..294fa4b1b1 100644
+index 151320f..294fa4b 100644
 --- a/crates/ty_ide/src/completion.rs
 +++ b/crates/ty_ide/src/completion.rs
 @@ -3528,6 +3528,24 @@ mod tests {
@@ -146,10 +258,23 @@ index 151320f1c9..294fa4b1b1 100644
      fn builtins() {
          let builder = completion_test_builder(
 diff --git a/crates/ty_project/src/metadata/options.rs b/crates/ty_project/src/metadata/options.rs
-index f79bca1000..22378d6408 100644
+index f79bca1..240a217 100644
 --- a/crates/ty_project/src/metadata/options.rs
 +++ b/crates/ty_project/src/metadata/options.rs
-@@ -1678,6 +1678,36 @@ pub struct AnalysisOptions {
+@@ -38,9 +38,9 @@ use ty_python_core::platform::PythonPlatform;
+ use ty_python_core::program::{MisconfigurationStrategy, ProgramSettings};
+ use ty_python_semantic::lint::{Level, LintSource, RuleSelection};
+ use ty_python_semantic::{
+-    AnalysisSettings, PythonEnvironment, PythonVersionFileSource, PythonVersionSource,
+-    PythonVersionWithSource, SitePackagesDiscoveryError, SitePackagesPaths, SysPrefixPathOrigin,
+-    inferred_python_version_source_annotation,
++    AllowedAssignment, AnalysisSettings, PythonEnvironment, PythonVersionFileSource,
++    PythonVersionSource, PythonVersionWithSource, SitePackagesDiscoveryError, SitePackagesPaths,
++    SysPrefixPathOrigin, inferred_python_version_source_annotation,
+ };
+ use ty_static::EnvVars;
+ 
+@@ -1678,6 +1678,69 @@ pub struct AnalysisOptions {
      )]
      pub respect_type_ignore_comments: Option<bool>,
  
@@ -183,36 +308,112 @@ index f79bca1000..22378d6408 100644
 +    )]
 +    pub allow_out_of_order_references: Option<bool>,
 +
++    /// A list of value type / declared type pairs for which `invalid-assignment` diagnostics are
++    /// suppressed.
++    ///
++    /// Each entry names the type of the assigned value (`value`) and the annotated type of the
++    /// target (`declared`) as the diagnostic displays them, including the exact-float `*` marker:
++    ///
++    /// ```python
++    /// x: reg = 1.0
++    /// ```
++    ///
++    /// reports `Object of type float* is not assignable to reg[Unknown]` unless the pair
++    /// `{ value = "float*", declared = "reg" }` is allowed. A `declared` entry written without
++    /// type arguments matches any specialization of that class, so `reg` also matches
++    /// `reg[grade]`; write the full specialization (`reg[Unknown]`) to restrict the entry to it.
++    ///
++    /// The suppression is limited to the `invalid-assignment` rule and to the exact pre-image of
++    /// the pair; every other assignment to the same declared type is still reported. Entries do
++    /// not affect `unsound-assignment`.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    #[option(
++        default = r#"[]"#,
++        value_type = r#"list[{ value: str, declared: str }]"#,
++        example = r#"
++            # A DSL stub types `reg` as a generic class, so a formula's float literal is
++            # not assignable to it even though the DSL accepts the declaration.
++            allowed-assignments = [
++                { value = "float*", declared = "reg" },
++                { value = "float*", declared = "scenario_reg" },
++            ]
++        "#
++    )]
++    pub allowed_assignments: Option<Vec<RangedValue<AllowedAssignmentOptions>>>,
++
      /// A list of module glob patterns for which `unresolved-import` diagnostics should be suppressed.
      ///
      /// Details on supported glob patterns:
-@@ -1740,6 +1770,7 @@ impl AnalysisOptions {
+@@ -1728,6 +1791,24 @@ pub struct AnalysisOptions {
+     pub replace_imports_with_any: Option<Vec<RangedValue<String>>>,
+ }
+ 
++/// One entry in [`AnalysisOptions::allowed_assignments`].
++#[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, get_size2::GetSize)]
++#[serde(rename_all = "kebab-case", deny_unknown_fields)]
++#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
++pub struct AllowedAssignmentOptions {
++    /// The displayed type of the assigned value, e.g. `float*`.
++    pub value: String,
++
++    /// The displayed declared type, e.g. `reg[Unknown]`.
++    pub declared: String,
++}
++
++impl Combine for AllowedAssignmentOptions {
++    fn combine_with(&mut self, _other: Self) {
++        // Scalar-like option value: the higher-precedence entry keeps its own fields.
++    }
++}
++
+ impl AnalysisOptions {
+     pub(super) fn to_settings(
+         &self,
+@@ -1740,6 +1821,8 @@ impl AnalysisOptions {
              respect_type_ignore_comments,
              allowed_unresolved_imports,
              replace_imports_with_any,
 +            allow_out_of_order_references,
++            allowed_assignments,
          } = self;
  
          let AnalysisSettings {
-@@ -1748,6 +1779,7 @@ impl AnalysisOptions {
+@@ -1748,8 +1831,23 @@ impl AnalysisOptions {
              respect_type_ignore_comments: respect_type_ignore_default,
              allowed_unresolved_imports: allowed_unresolved_imports_default,
              replace_imports_with_any: replace_imports_with_any_default,
 +            allow_out_of_order_references: allow_out_of_order_references_default,
++            allowed_assignments: allowed_assignments_default,
          } = AnalysisSettings::default();
  
++        let allowed_assignments = allowed_assignments
++            .as_ref()
++            .map(|entries| {
++                entries
++                    .iter()
++                    .map(|entry| AllowedAssignment {
++                        value: entry.value.clone(),
++                        declared: entry.declared.clone(),
++                    })
++                    .collect()
++            })
++            .unwrap_or(allowed_assignments_default);
++
          let allowed_unresolved_imports =
-@@ -1781,6 +1813,8 @@ impl AnalysisOptions {
+             if let Some(allowed_unresolved_imports) = allowed_unresolved_imports {
+                 build_module_glob_set(db, allowed_unresolved_imports, "allowed_unresolved_imports")
+@@ -1781,6 +1879,9 @@ impl AnalysisOptions {
                  .unwrap_or(respect_type_ignore_default),
              allowed_unresolved_imports,
              replace_imports_with_any,
 +            allow_out_of_order_references: allow_out_of_order_references
 +                .unwrap_or(allow_out_of_order_references_default),
++            allowed_assignments,
          }
      }
  }
 diff --git a/crates/ty_python_core/src/place.rs b/crates/ty_python_core/src/place.rs
-index 1b89f66241..eb0e6b5d67 100644
+index 1b89f66..eb0e6b5 100644
 --- a/crates/ty_python_core/src/place.rs
 +++ b/crates/ty_python_core/src/place.rs
 @@ -35,7 +35,7 @@ pub(crate) fn match_subject_place_expressions(subject: &ast::Expr) -> SmallVec<[
@@ -224,9 +425,108 @@ index 1b89f66241..eb0e6b5d67 100644
  pub enum PlaceExpr {
      /// A simple symbol, e.g. `x`.
      Symbol(Symbol),
+diff --git a/crates/ty_python_semantic/resources/mdtest/diagnostics/allowed_assignments.md b/crates/ty_python_semantic/resources/mdtest/diagnostics/allowed_assignments.md
+new file mode 100644
+index 0000000..0c7ee28
+--- /dev/null
++++ b/crates/ty_python_semantic/resources/mdtest/diagnostics/allowed_assignments.md
+@@ -0,0 +1,93 @@
++# Allowed assignments
++
++`analysis.allowed-assignments` suppresses `invalid-assignment` for a value-type / declared-type
++pair, written in the same spelling the diagnostic displays.
++
++## Disabled by default
++
++```toml
++[rules]
++missing-type-argument = "ignore"
++```
++
++```py
++from typing import Generic, TypeVar
++
++T = TypeVar("T")
++
++class Reg(Generic[T]): ...
++
++x: Reg = 1.0  # error: [invalid-assignment]
++```
++
++## The pair is allowed
++
++A `declared` entry without type arguments matches an unspecialized generic annotation.
++
++```toml
++[rules]
++missing-type-argument = "ignore"
++
++[analysis]
++allowed-assignments = [{ value = "float*", declared = "Reg" }]
++```
++
++```py
++from typing import Generic, TypeVar
++
++T = TypeVar("T")
++
++class Reg(Generic[T]): ...
++
++x: Reg = 1.0
++y: Reg[int] = 1.0
++```
++
++## The match is exact in both halves
++
++A different value type, and a different declared class, still report.
++
++```toml
++[rules]
++missing-type-argument = "ignore"
++
++[analysis]
++allowed-assignments = [{ value = "float*", declared = "Reg" }]
++```
++
++```py
++from typing import Generic, TypeVar
++
++T = TypeVar("T")
++
++class Reg(Generic[T]): ...
++class Other(Generic[T]): ...
++class Regex(Generic[T]): ...
++
++x: Reg = 1  # error: [invalid-assignment]
++y: Reg = "not a float"  # error: [invalid-assignment]
++z: Other = 1.0  # error: [invalid-assignment]
++w: Regex = 1.0  # error: [invalid-assignment]
++```
++
++## A specialized entry matches only that specialization
++
++```toml
++[rules]
++missing-type-argument = "ignore"
++
++[analysis]
++allowed-assignments = [{ value = "float*", declared = "Reg[int]" }]
++```
++
++```py
++from typing import Generic, TypeVar
++
++T = TypeVar("T")
++
++class Reg(Generic[T]): ...
++
++x: Reg[int] = 1.0
++y: Reg[str] = 1.0  # error: [invalid-assignment]
++z: Reg = 1.0  # error: [invalid-assignment]
++```
 diff --git a/crates/ty_python_semantic/resources/mdtest/diagnostics/out_of_order_references.md b/crates/ty_python_semantic/resources/mdtest/diagnostics/out_of_order_references.md
 new file mode 100644
-index 0000000000..ddb7b7614e
+index 0000000..ddb7b76
 --- /dev/null
 +++ b/crates/ty_python_semantic/resources/mdtest/diagnostics/out_of_order_references.md
 @@ -0,0 +1,112 @@
@@ -343,18 +643,35 @@ index 0000000000..ddb7b7614e
 +reveal_type(later)  # revealed: Literal[1]
 +```
 diff --git a/crates/ty_python_semantic/src/lib.rs b/crates/ty_python_semantic/src/lib.rs
-index a9ac6e1ed0..041e2518aa 100644
+index a9ac6e1..aeaa038 100644
 --- a/crates/ty_python_semantic/src/lib.rs
 +++ b/crates/ty_python_semantic/src/lib.rs
-@@ -97,6 +97,7 @@ fn register_lints(registry: &mut LintRegistryBuilder) {
+@@ -96,7 +96,24 @@ fn register_lints(registry: &mut LintRegistryBuilder) {
+     registry.register_lint(&BLANKET_IGNORE_COMMENT);
  }
  
++/// A displayed value-type / declared-type pair for which `invalid-assignment` diagnostics are
++/// suppressed.
++///
++/// The value half is compared against the type exactly as the diagnostic displays it. The
++/// declared half may be written with its full specialization (`reg[Unknown]`), which matches only
++/// that specialization, or as the bare class name (`reg`), which matches any specialization of
++/// the class.
++#[derive(Debug, Clone, PartialEq, Eq, get_size2::GetSize)]
++pub struct AllowedAssignment {
++    /// The displayed type of the assigned value, e.g. `float*`.
++    pub value: String,
++
++    /// The displayed declared type, e.g. `reg[Unknown]`.
++    pub declared: String,
++}
++
  #[derive(Debug, Clone, PartialEq, Eq, get_size2::GetSize)]
 +#[expect(clippy::struct_excessive_bools)] // analysis toggles are independent settings
  pub struct AnalysisSettings {
      /// Whether narrowing with generic classes uses the top materialization.
      pub strict_generic_narrowing: bool,
-@@ -116,6 +117,19 @@ pub struct AnalysisSettings {
+@@ -116,6 +133,27 @@ pub struct AnalysisSettings {
      pub allowed_unresolved_imports: ModuleGlobSet,
  
      pub replace_imports_with_any: ModuleGlobSet,
@@ -371,19 +688,108 @@ index a9ac6e1ed0..041e2518aa 100644
 +    /// such as module-level code whose definitions are interleaved with the uses that precede
 +    /// them.
 +    pub allow_out_of_order_references: bool,
++
++    /// Type pairs for which `invalid-assignment` diagnostics are suppressed.
++    ///
++    /// This is intended for code where a construct the checker cannot model (such as a DSL stub)
++    /// makes an assignment look invalid even though the language accepts it. Each entry matches
++    /// the value type and the declared type as they are displayed in the diagnostic, so the
++    /// suppression is narrower than a rule-level downgrade: every other pair still reports.
++    pub allowed_assignments: Vec<AllowedAssignment>,
  }
  
  impl Default for AnalysisSettings {
-@@ -126,6 +140,7 @@ impl Default for AnalysisSettings {
+@@ -126,6 +164,8 @@ impl Default for AnalysisSettings {
              respect_type_ignore_comments: true,
              allowed_unresolved_imports: ModuleGlobSet::empty(),
              replace_imports_with_any: ModuleGlobSet::empty(),
 +            allow_out_of_order_references: false,
++            allowed_assignments: Vec::new(),
          }
      }
  }
+diff --git a/crates/ty_python_semantic/src/types/diagnostic.rs b/crates/ty_python_semantic/src/types/diagnostic.rs
+index 67cb5dc..afc605c 100644
+--- a/crates/ty_python_semantic/src/types/diagnostic.rs
++++ b/crates/ty_python_semantic/src/types/diagnostic.rs
+@@ -2062,6 +2062,64 @@ fn set_assignment_primary_annotation(
+     }
+ }
+ 
++/// Returns whether the `(value, declared)` type pair is listed in `analysis.allowed-assignments`.
++///
++/// The comparison uses the same display settings as the diagnostic's headline, so an entry is
++/// written in exactly the spelling the user sees (including `float*` and `Unknown` arguments).
++fn assignment_is_allowed<'db>(
++    context: &InferContext<'db, '_>,
++    target_ty: Type<'db>,
++    value_ty: Type<'db>,
++    display_settings: &DisplaySettings<'db>,
++) -> bool {
++    let db = context.db();
++    let allowed = &db.analysis_settings(context.file()).allowed_assignments;
++    if allowed.is_empty() {
++        return false;
++    }
++
++    let env = context.program_environment();
++    let value_display = value_ty
++        .display_with(db, env, display_settings.clone())
++        .to_string();
++    let declared_display = target_ty
++        .display_with(db, env, display_settings.clone())
++        .to_string();
++
++    allowed
++        .iter()
++        .any(|entry| allowed_assignment_matches(entry, &value_display, &declared_display))
++}
++
++/// Returns whether a single allowlist entry matches the displayed pair.
++///
++/// The value type must match exactly. The declared type may either be written with its full
++/// specialization (matching only that specialization) or as the bare class name, in which case
++/// it matches any specialization of that class: `Reg` matches both `Reg` and `Reg[int]`, but not
++/// `Regg`. This keeps the entry readable for the common "the annotation was written without type
++/// arguments" case, where the diagnostic displays `Reg[Unknown]`.
++fn allowed_assignment_matches(
++    entry: &crate::AllowedAssignment,
++    value_display: &str,
++    declared_display: &str,
++) -> bool {
++    if entry.value != value_display {
++        return false;
++    }
++
++    if entry.declared == declared_display {
++        return true;
++    }
++
++    if entry.declared.contains('[') {
++        return false;
++    }
++
++    declared_display
++        .strip_prefix(entry.declared.as_str())
++        .is_some_and(|rest| rest.starts_with('['))
++}
++
+ pub(super) fn report_invalid_assignment<'db>(
+     context: &InferContext<'db, '_>,
+     target_node: AnyNodeRef,
+@@ -2097,6 +2155,10 @@ pub(super) fn report_invalid_assignment<'db>(
+     let settings =
+         assignment_display_settings(context, target_ty, value_ty, invalid_element.as_ref());
+ 
++    if assignment_is_allowed(context, target_ty, value_ty, &settings) {
++        return;
++    }
++
+     let diagnostic_range =
+         assignment_diagnostic_range(context, target_node, value_node, invalid_element.as_ref());
+     let Some(mut diag) = report_invalid_assignment_with_message(
 diff --git a/crates/ty_python_semantic/src/types/infer/builder.rs b/crates/ty_python_semantic/src/types/infer/builder.rs
-index ef2f946400..cca2a2685c 100644
+index ef2f946..cca2a26 100644
 --- a/crates/ty_python_semantic/src/types/infer/builder.rs
 +++ b/crates/ty_python_semantic/src/types/infer/builder.rs
 @@ -10421,6 +10421,11 @@ impl<'db, 'ast> TypeInferenceBuilder<'db, 'ast> {
@@ -482,7 +888,7 @@ index ef2f946400..cca2a2685c 100644
          &self,
          place_expr: PlaceExprRef,
 diff --git a/crates/ty_server/tests/e2e/snapshots/e2e__commands__debug_command.snap b/crates/ty_server/tests/e2e/snapshots/e2e__commands__debug_command.snap
-index 636cab6743..d863bbcb8c 100644
+index 636cab6..d863bbc 100644
 --- a/crates/ty_server/tests/e2e/snapshots/e2e__commands__debug_command.snap
 +++ b/crates/ty_server/tests/e2e/snapshots/e2e__commands__debug_command.snap
 @@ -175,6 +175,7 @@ Settings: Settings {
@@ -494,7 +900,7 @@ index 636cab6743..d863bbcb8c 100644
      overrides: [],
  }
 diff --git a/crates/ty_test/src/config.rs b/crates/ty_test/src/config.rs
-index f566b304e2..4927c176c9 100644
+index f566b30..aaebbfd 100644
 --- a/crates/ty_test/src/config.rs
 +++ b/crates/ty_test/src/config.rs
 @@ -167,6 +167,9 @@ pub(crate) struct Analysis {
@@ -507,11 +913,30 @@ index f566b304e2..4927c176c9 100644
      /// Whether equality-based checks should preserve possible subclass behavior.
      #[serde(alias = "strict-literal-narrowing")]
      pub(crate) strict_equality_semantics: Option<bool>,
+@@ -176,9 +179,18 @@ pub(crate) struct Analysis {
+ 
+     pub(crate) allowed_unresolved_imports: Option<Vec<String>>,
+ 
++    pub(crate) allowed_assignments: Option<Vec<AllowedAssignment>>,
++
+     pub(crate) replace_imports_with_any: Option<Vec<String>>,
+ }
+ 
++#[derive(Deserialize, Debug, Clone)]
++#[serde(rename_all = "kebab-case", deny_unknown_fields)]
++pub(crate) struct AllowedAssignment {
++    pub(crate) value: String,
++    pub(crate) declared: String,
++}
++
+ #[derive(Deserialize, Debug, Clone)]
+ #[serde(untagged)]
+ pub(crate) enum Log {
 diff --git a/crates/ty_test/src/db.rs b/crates/ty_test/src/db.rs
-index 1808f77888..b1b529c5dc 100644
+index 1808f77..7747601 100644
 --- a/crates/ty_test/src/db.rs
 +++ b/crates/ty_test/src/db.rs
-@@ -294,6 +294,7 @@ fn mdtest_analysis_settings(options: Option<&Analysis>) -> AnalysisSettings {
+@@ -294,11 +294,13 @@ fn mdtest_analysis_settings(options: Option<&Analysis>) -> AnalysisSettings {
      };
  
      let AnalysisSettings {
@@ -519,7 +944,13 @@ index 1808f77888..b1b529c5dc 100644
          strict_generic_narrowing: strict_generic_narrowing_default,
          strict_equality_semantics: strict_equality_semantics_default,
          respect_type_ignore_comments: respect_type_ignore_comments_default,
-@@ -328,6 +329,9 @@ fn mdtest_analysis_settings(options: Option<&Analysis>) -> AnalysisSettings {
+         allowed_unresolved_imports: allowed_unresolved_imports_default,
+         replace_imports_with_any: replace_imports_with_any_default,
++        allowed_assignments: allowed_assignments_default,
+     } = AnalysisSettings::default();
+ 
+     let allowed_unresolved_imports =
+@@ -328,6 +330,9 @@ fn mdtest_analysis_settings(options: Option<&Analysis>) -> AnalysisSettings {
          };
  
      AnalysisSettings {
@@ -529,11 +960,53 @@ index 1808f77888..b1b529c5dc 100644
          strict_generic_narrowing: options
              .strict_generic_narrowing
              .unwrap_or(strict_generic_narrowing_default),
+@@ -339,6 +344,19 @@ fn mdtest_analysis_settings(options: Option<&Analysis>) -> AnalysisSettings {
+             .unwrap_or(respect_type_ignore_comments_default),
+         allowed_unresolved_imports,
+         replace_imports_with_any,
++        allowed_assignments: options
++            .allowed_assignments
++            .as_ref()
++            .map(|entries| {
++                entries
++                    .iter()
++                    .map(|entry| ty_python_semantic::AllowedAssignment {
++                        value: entry.value.clone(),
++                        declared: entry.declared.clone(),
++                    })
++                    .collect()
++            })
++            .unwrap_or(allowed_assignments_default),
+     }
+ }
+ 
 diff --git a/ty.schema.json b/ty.schema.json
-index 2dba932e82..17fb4e28d0 100644
+index 2dba932..c6e88af 100644
 --- a/ty.schema.json
 +++ b/ty.schema.json
-@@ -72,6 +72,13 @@
+@@ -69,9 +69,45 @@
+   },
+   "additionalProperties": false,
+   "definitions": {
++    "AllowedAssignmentOptions": {
++      "description": "One entry in [`AnalysisOptions::allowed_assignments`].",
++      "type": "object",
++      "properties": {
++        "declared": {
++          "description": "The displayed declared type, e.g. `reg[Unknown]`.",
++          "type": "string"
++        },
++        "value": {
++          "description": "The displayed type of the assigned value, e.g. `float*`.",
++          "type": "string"
++        }
++      },
++      "additionalProperties": false,
++      "required": [
++        "value",
++        "declared"
++      ]
++    },
      "AnalysisOptions": {
        "type": "object",
        "properties": {
@@ -543,6 +1016,16 @@ index 2dba932e82..17fb4e28d0 100644
 +            "boolean",
 +            "null"
 +          ]
++        },
++        "allowed-assignments": {
++          "description": "A list of value type / declared type pairs for which `invalid-assignment` diagnostics are\nsuppressed.\n\nEach entry names the type of the assigned value (`value`) and the annotated type of the\ntarget (`declared`) as the diagnostic displays them, including the exact-float `*` marker:\n\n```python\nx: reg = 1.0\n```\n\nreports `Object of type float* is not assignable to reg[Unknown]` unless the pair\n`{ value = \"float*\", declared = \"reg\" }` is allowed. A `declared` entry written without\ntype arguments matches any specialization of that class, so `reg` also matches\n`reg[grade]`; write the full specialization (`reg[Unknown]`) to restrict the entry to it.\n\nThe suppression is limited to the `invalid-assignment` rule and to the exact pre-image of\nthe pair; every other assignment to the same declared type is still reported. Entries do\nnot affect `unsound-assignment`.",
++          "type": [
++            "array",
++            "null"
++          ],
++          "items": {
++            "$ref": "#/definitions/AllowedAssignmentOptions"
++          }
 +        },
          "allowed-unresolved-imports": {
            "description": "A list of module glob patterns for which `unresolved-import` diagnostics should be suppressed.\n\nDetails on supported glob patterns:\n- `*` matches zero or more characters except `.`. For example, `foo.*` matches `foo.bar` but\n  not `foo.bar.baz`; `foo*` matches `foo` and `foobar` but not `foo.bar` or `barfoo`; and `*foo`\n  matches `foo` and `barfoo` but not `foo.bar` or `foobar`.\n- `**` matches any number of module components (e.g., `foo.**` matches `foo`, `foo.bar`, etc.)\n- Prefix a pattern with `!` to exclude matching modules\n\nWhen multiple patterns match, later entries take precedence.\n\nGlob patterns can be used in combinations with each other. For example, to suppress errors for\nany module where the first component contains the substring `test`, use `*test*.**`.",

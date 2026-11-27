@@ -38,9 +38,9 @@ use ty_python_core::platform::PythonPlatform;
 use ty_python_core::program::{MisconfigurationStrategy, ProgramSettings};
 use ty_python_semantic::lint::{Level, LintSource, RuleSelection};
 use ty_python_semantic::{
-    AnalysisSettings, PythonEnvironment, PythonVersionFileSource, PythonVersionSource,
-    PythonVersionWithSource, SitePackagesDiscoveryError, SitePackagesPaths, SysPrefixPathOrigin,
-    inferred_python_version_source_annotation,
+    AllowedAssignment, AnalysisSettings, PythonEnvironment, PythonVersionFileSource,
+    PythonVersionSource, PythonVersionWithSource, SitePackagesDiscoveryError, SitePackagesPaths,
+    SysPrefixPathOrigin, inferred_python_version_source_annotation,
 };
 use ty_static::EnvVars;
 
@@ -1708,6 +1708,39 @@ pub struct AnalysisOptions {
     )]
     pub allow_out_of_order_references: Option<bool>,
 
+    /// A list of value type / declared type pairs for which `invalid-assignment` diagnostics are
+    /// suppressed.
+    ///
+    /// Each entry names the type of the assigned value (`value`) and the annotated type of the
+    /// target (`declared`) as the diagnostic displays them, including the exact-float `*` marker:
+    ///
+    /// ```python
+    /// x: reg = 1.0
+    /// ```
+    ///
+    /// reports `Object of type float* is not assignable to reg[Unknown]` unless the pair
+    /// `{ value = "float*", declared = "reg" }` is allowed. A `declared` entry written without
+    /// type arguments matches any specialization of that class, so `reg` also matches
+    /// `reg[grade]`; write the full specialization (`reg[Unknown]`) to restrict the entry to it.
+    ///
+    /// The suppression is limited to the `invalid-assignment` rule and to the exact pre-image of
+    /// the pair; every other assignment to the same declared type is still reported. Entries do
+    /// not affect `unsound-assignment`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[option(
+        default = r#"[]"#,
+        value_type = r#"list[{ value: str, declared: str }]"#,
+        example = r#"
+            # A DSL stub types `reg` as a generic class, so a formula's float literal is
+            # not assignable to it even though the DSL accepts the declaration.
+            allowed-assignments = [
+                { value = "float*", declared = "reg" },
+                { value = "float*", declared = "scenario_reg" },
+            ]
+        "#
+    )]
+    pub allowed_assignments: Option<Vec<RangedValue<AllowedAssignmentOptions>>>,
+
     /// A list of module glob patterns for which `unresolved-import` diagnostics should be suppressed.
     ///
     /// Details on supported glob patterns:
@@ -1758,6 +1791,24 @@ pub struct AnalysisOptions {
     pub replace_imports_with_any: Option<Vec<RangedValue<String>>>,
 }
 
+/// One entry in [`AnalysisOptions::allowed_assignments`].
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, get_size2::GetSize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct AllowedAssignmentOptions {
+    /// The displayed type of the assigned value, e.g. `float*`.
+    pub value: String,
+
+    /// The displayed declared type, e.g. `reg[Unknown]`.
+    pub declared: String,
+}
+
+impl Combine for AllowedAssignmentOptions {
+    fn combine_with(&mut self, _other: Self) {
+        // Scalar-like option value: the higher-precedence entry keeps its own fields.
+    }
+}
+
 impl AnalysisOptions {
     pub(super) fn to_settings(
         &self,
@@ -1771,6 +1822,7 @@ impl AnalysisOptions {
             allowed_unresolved_imports,
             replace_imports_with_any,
             allow_out_of_order_references,
+            allowed_assignments,
         } = self;
 
         let AnalysisSettings {
@@ -1780,7 +1832,21 @@ impl AnalysisOptions {
             allowed_unresolved_imports: allowed_unresolved_imports_default,
             replace_imports_with_any: replace_imports_with_any_default,
             allow_out_of_order_references: allow_out_of_order_references_default,
+            allowed_assignments: allowed_assignments_default,
         } = AnalysisSettings::default();
+
+        let allowed_assignments = allowed_assignments
+            .as_ref()
+            .map(|entries| {
+                entries
+                    .iter()
+                    .map(|entry| AllowedAssignment {
+                        value: entry.value.clone(),
+                        declared: entry.declared.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or(allowed_assignments_default);
 
         let allowed_unresolved_imports =
             if let Some(allowed_unresolved_imports) = allowed_unresolved_imports {
@@ -1815,6 +1881,7 @@ impl AnalysisOptions {
             replace_imports_with_any,
             allow_out_of_order_references: allow_out_of_order_references
                 .unwrap_or(allow_out_of_order_references_default),
+            allowed_assignments,
         }
     }
 }

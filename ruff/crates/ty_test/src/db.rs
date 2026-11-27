@@ -300,6 +300,7 @@ fn mdtest_analysis_settings(options: Option<&Analysis>) -> AnalysisSettings {
         respect_type_ignore_comments: respect_type_ignore_comments_default,
         allowed_unresolved_imports: allowed_unresolved_imports_default,
         replace_imports_with_any: replace_imports_with_any_default,
+        allowed_assignments: allowed_assignments_default,
     } = AnalysisSettings::default();
 
     let allowed_unresolved_imports =
@@ -343,6 +344,19 @@ fn mdtest_analysis_settings(options: Option<&Analysis>) -> AnalysisSettings {
             .unwrap_or(respect_type_ignore_comments_default),
         allowed_unresolved_imports,
         replace_imports_with_any,
+        allowed_assignments: options
+            .allowed_assignments
+            .as_ref()
+            .map(|entries| {
+                entries
+                    .iter()
+                    .map(|entry| ty_python_semantic::AllowedAssignment {
+                        value: entry.value.clone(),
+                        declared: entry.declared.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or(allowed_assignments_default),
     }
 }
 
