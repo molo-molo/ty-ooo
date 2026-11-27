@@ -35,6 +35,10 @@ Clone the repository — one step, the vendored `ruff/` tree comes with it:
 git clone https://github.com/astral-sh/ty.git
 ```
 
+For build commands, Windows-specific setup, and how to keep
+[`patches/ooo.patch`](./patches/ooo.patch) in sync when editing `ruff/`, see
+[Rebuilding this fork](./REBUILD.md).
+
 ### Prerequisites
 
 You'll need [uv](https://docs.astral.sh/uv/getting-started/installation/) (or `pipx` and `pip`) to
